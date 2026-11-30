@@ -1,0 +1,104 @@
+################################### I ####################################
+# Workflow of sequencing reads analysis
+
+# Steps:
+# 1. Quality control and trimming with fastp
+# 2. Removal of host (human) contamination with Bowtie2
+# 3. Read based taxa assignment with Kraken 2 and abundance estimation using Bracken 
+
+# Requirements:
+# - fastp (v0.23.2)
+# - bowtie2 (v2.5.4)
+# - Human genome Bowtie2 index (e.g., GRCh38_noalt_as)
+# - Kraken 2 (v2.1.4)
+# - Bracken (v3.1)
+
+# Author: Erfan Khamespanah
+# Date: 16/March/2025
+################################### I ####################################
+
+############ 1. Quality control and trimming with fastp ############
+# Output directory
+OUT_DIR=/path/to/output/directory/trimmed_reads
+
+# Input paired-end reads
+PAIR_1=/path/to/sample_blood_d1_R1.fastq.gz
+PAIR_2=/path/to/sample_blood_d1_R2.fastq.gz
+
+# Extract filenames
+FILENAME_1=$(basename $PAIR_1)
+FILENAME_2=$(basename $PAIR_2)
+
+# Run fastp for quality control and trimming
+fastp \
+  --in1 $PAIR_1 \
+  --in2 $PAIR_2 \
+  --out1 $OUT_DIR/"trimmed_${FILENAME_1}" \
+  --out2 $OUT_DIR/"trimmed_${FILENAME_2}" \
+  --html $OUT_DIR/fastp_${FILENAME_1}.html \
+  --json $OUT_DIR/fastp_${FILENAME_1}.json \
+  --compression 4 \
+  --n_base_limit 10 \
+  --length_required 60 \
+  --cut_front \
+  --cut_tail \
+  --cut_window_size 4 \
+  --cut_mean_quality 20 \
+  --correction \
+  --trim_poly_g \
+  --trim_poly_x \
+  --threads 8 
+
+############ 2. Removal of human contamination with Bowtie2 ############
+# Define output directory and reference index
+IN_DIR=/path/to/input/directory/trimmed_reads
+BOWTIE_INDEX=/path/to/human_genome_index/GRCh38_noalt_as
+
+# Define input paired-end read files
+PAIR_1=$IN_DIR/"trimmed_sample_blood_d1_R1.fastq.gz"
+PAIR_2=$IN_DIR/"trimmed_sample_blood_d1_R2.fastq.gz"
+
+# Extract the base name of the first read file (used for naming outputs)
+FILENAME=$(basename $PAIR_1)
+
+# Run Bowtie2 to align reads to the human genome
+bowtie2 \
+  -x $BOWTIE_INDEX \
+  --end-to-end \
+  -1 $PAIR_1 \
+  -2 $PAIR_2 \
+  --un-conc-gz $OUT_DIR/"clean_${FILENAME:8:-12}.fastq.gz" \
+  -S /dev/null \
+  --threads 8
+
+############ 3. (1/2) Kraken 2 ############
+# Define output directory and kraken2 database
+OUT_DIR=/path/to/output/directory/kraken2_output/
+KRAKEN_DB=/path/to/kraken_database/standard/
+
+# Define input paired-end read files
+PAIR_1=/path/to/input/directory/clean_sample_blood_d1_R1.fastq.gz
+PAIR_2=/path/to/input/directory/clean_sample_blood_d1_R2.fastq.gz
+FILENAME=$(basename $PAIR_1)
+
+kraken2 \
+  --db $KRAKEN_DB \
+  --threads 8 \
+  --use-names \
+  --paired \
+  --confidence 0.5 \
+  --report $OUT_DIR/"report_taxa_${FILENAME:8:-12}.txt" \
+  $PAIR_1 \
+  $PAIR_2
+
+############ 3. (2/2) Bracken ############
+bracken \
+  -d $KRAKEN_DB \
+  -i $OUT_DIR/"report_taxa_${FILENAME:8:-12}.txt" \
+  -o $OUT_DIR/"taxa_abundance_${FILENAME:12:-4}.tsv" \
+  -r 100 \
+  -l G
+
+
+
+
